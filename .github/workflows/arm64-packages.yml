@@ -1,0 +1,161 @@
+name: arm64-packages
+
+# 跟随上游 dchapyshev/aspia 自动编译 Linux ARM64 的 host/client deb+rpm
+# 编译环境固定 ubuntu:20.04（glibc 2.31，与银河麒麟 V10 SP1 一致）
+# 只在默认分支上添加本文件，不覆盖上游 master
+
+on:
+  schedule:
+    - cron: '23 19 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '上游 tag（留空=自动取最新）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: arm64-packages
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 挑选上游 tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      build: ${{ steps.pick.outputs.build }}
+    steps:
+      - id: pick
+        name: 取最新 tag 并判断是否已发布
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          want="${{ inputs.tag }}"
+          if [ -z "$want" ]; then
+            want=$(gh api "repos/dchapyshev/aspia/tags?per_page=100" --jq '.[].name' \
+              | grep -E '^v[0-9]+\.[0-9]+(\.[0-9]+)?$' | sort -V | tail -1)
+          fi
+          echo "upstream tag: $want"
+          echo "tag=$want" >> "$GITHUB_OUTPUT"
+          if gh release view "$want-arm64" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $want-arm64 already exists, skip build"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "need build $want"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: 编译 ${{ needs.sync.outputs.tag }} (arm64)
+    needs: sync
+    if: needs.sync.outputs.build == 'true'
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:20.04
+    options: --user root
+    env:
+      VCPKG_TRIPLET: arm64-linux
+      DEBIAN_FRONTEND: noninteractive
+      TZ: Asia/Shanghai
+    steps:
+      - name: 安装工具链与依赖
+        run: |
+          set -e
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl wget git unzip zip tar file \
+            python3 python3-pip python3-setuptools make ninja-build linux-libc-dev \
+            software-properties-common gnupg \
+            pkg-config autoconf automake libtool bison flex gperf perl \
+            libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxi-dev libxtst-dev \
+            libxdamage-dev libxrender-dev libxrandr-dev \
+            libxcb1-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev \
+            libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-sync-dev \
+            libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-xkb-dev \
+            libxcb-util0-dev libxcb-cursor-dev libxcb-xinput-dev libxcb-composite0-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev \
+            libdbus-1-dev libgl1-mesa-dev libglu1-mesa-dev \
+            libpam0g-dev libpolkit-gobject-1-dev libcap-dev
+          add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          apt-get update
+          apt-get install -y gcc-11 g++-11
+          update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-11 100
+          update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-11 100
+          update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-11 100
+          update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-11 100
+          pip3 install --upgrade "cmake>=3.30,<4"
+          gcc --version | head -1
+          cmake --version | head -1
+          command -v make ninja gcc g++
+          ninja --version
+
+      - name: 检出上游源码
+        uses: actions/checkout@v4
+        with:
+          repository: dchapyshev/aspia
+          ref: ${{ needs.sync.outputs.tag }}
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: 缓存 vcpkg
+        uses: actions/cache@v4
+        with:
+          path: |
+            /vcpkg/downloads
+            ${{ github.workspace }}/builds/vcpkg_installed
+          key: vcpkg-arm64-linux-${{ needs.sync.outputs.tag }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-arm64-linux-${{ needs.sync.outputs.tag }}-
+            vcpkg-arm64-linux-
+
+      - name: 编译（含 Qt6 等依赖）
+        env:
+          VCPKG_INSTALLED_DIR: ${{ github.workspace }}/builds/vcpkg_installed
+          VCPKG_DOWNLOADS: /vcpkg/downloads
+        run: |
+          set -e
+          mkdir -p "$VCPKG_DOWNLOADS"
+          cmake --preset ci
+          cmake --build --preset ci-release
+
+      - name: 打包 deb/rpm
+        run: |
+          set -e
+          chmod +x installer/linux/build_packages.sh
+          installer/linux/build_packages.sh --build-dir builds/ci/Release --output-dir out --format deb --component host
+          installer/linux/build_packages.sh --build-dir builds/ci/Release --output-dir out --format deb --component client
+          ls -l out || true
+
+      - name: 重命名并生成校验和
+        id: pack
+        run: |
+          set -e
+          tag="${{ needs.sync.outputs.tag }}"
+          cd out
+          for f in *.deb *.rpm; do
+            [ -e "$f" ] || continue
+            base="${f%.*}"
+            ext="${f##*.}"
+            case "$base" in
+              *-arm64) ;;
+              *) mv "$f" "${base}-arm64.$ext" ;;
+            esac
+          done
+          ls -l
+          sha256sum * > SHA256SUMS.txt
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: 发布 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          tag="${{ needs.sync.outputs.tag }}-arm64"
+          gh release create "$tag" out/* --repo "$GITHUB_REPOSITORY" \
+            --title "Aspia ${{ needs.sync.outputs.tag }} (Linux ARM64)" \
+            --notes "Automated ARM64 build of dchapyshev/aspia ${{ needs.sync.outputs.tag }} on ubuntu:20.04 (glibc 2.31), suitable for Kylin V10 SP1 / arm64."
