@@ -102,6 +102,12 @@ jobs:
           ( cd /opt/autoconf-2.72 && ./configure --prefix=/opt/autoconf >/dev/null && make -j4 >/dev/null && make install >/dev/null )
           echo "/opt/autoconf/bin" >> "$GITHUB_PATH"
           /opt/autoconf/bin/autoconf --version | head -1
+          # focal 的 bison 是 3.5.1，libxkbcommon 1.13 的 meson 要求 >=3.6，源码编一份 3.8.2
+          curl -sSL -o /tmp/bison.tgz https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.gz
+          tar xzf /tmp/bison.tgz -C /opt
+          ( cd /opt/bison-3.8.2 && ./configure --prefix=/opt/bison >/dev/null && make -j4 >/dev/null && make install >/dev/null )
+          echo "/opt/bison/bin" >> "$GITHUB_PATH"
+          /opt/bison/bin/bison --version | head -1
           # CMake 用官方 aarch64 二进制包（避免 pip 版 cmake 依赖 python3.8 的 shim）
           curl -sSL -o /tmp/cmake.tgz https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-aarch64.tar.gz
           tar xzf /tmp/cmake.tgz -C /opt
