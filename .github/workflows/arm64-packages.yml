@@ -96,6 +96,12 @@ jobs:
           curl -Ls https://micro.mamba.pm/api/micromamba/linux-aarch64/latest | tar -xj -C /opt bin/micromamba
           /opt/bin/micromamba create -y -p /opt/py310 -c conda-forge python=3.10
           echo "/opt/py310/bin" >> "$GITHUB_PATH"
+          # focal 的 autoconf 是 2.69，而 vcpkg 里 libxext 等 port 要求 >=2.70，源码编一份 2.72
+          curl -sSL -o /tmp/autoconf.tgz https://ftp.gnu.org/gnu/autoconf/autoconf-2.72.tar.gz
+          tar xzf /tmp/autoconf.tgz -C /opt
+          ( cd /opt/autoconf-2.72 && ./configure --prefix=/opt/autoconf >/dev/null && make -j4 >/dev/null && make install >/dev/null )
+          echo "/opt/autoconf/bin" >> "$GITHUB_PATH"
+          /opt/autoconf/bin/autoconf --version | head -1
           # CMake 用官方 aarch64 二进制包（避免 pip 版 cmake 依赖 python3.8 的 shim）
           curl -sSL -o /tmp/cmake.tgz https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-aarch64.tar.gz
           tar xzf /tmp/cmake.tgz -C /opt
