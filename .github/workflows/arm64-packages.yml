@@ -133,23 +133,29 @@ jobs:
           ls -l out || true
 
       - name: 重命名并生成校验和
-        id: pack
         run: |
           set -e
-          tag="${{ needs.sync.outputs.tag }}"
           cd out
           for f in *.deb *.rpm; do
             [ -e "$f" ] || continue
-            base="${f%.*}"
-            ext="${f##*.}"
-            case "$base" in
-              *-arm64) ;;
-              *) mv "$f" "${base}-arm64.$ext" ;;
+            case "$f" in
+              *-arm64.deb|*-arm64.rpm) continue ;;
             esac
+            ext="${f##*.}"
+            stem="${f%.*}"
+            stem="${stem%_arm64}"
+            stem="${stem//_/-}"
+            mv "$f" "${stem}-arm64.${ext}"
           done
           ls -l
           sha256sum * > SHA256SUMS.txt
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: aspia-${{ needs.sync.outputs.tag }}-arm64
+          path: out/*
+          retention-days: 30
 
       - name: 发布 Release
         env:
