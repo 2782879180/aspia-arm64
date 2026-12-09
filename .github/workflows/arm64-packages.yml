@@ -71,7 +71,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             ca-certificates curl wget git unzip zip tar file \
             python3 python3-pip python3-setuptools make ninja-build linux-libc-dev \
-            software-properties-common gnupg \
+            software-properties-common gnupg bzip2 \
             pkg-config autoconf autoconf-archive automake libtool libtool-bin m4 gettext \
             bison flex gperf perl \
             libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxi-dev libxtst-dev \
@@ -84,17 +84,17 @@ jobs:
             libdbus-1-dev libgl1-mesa-dev libglu1-mesa-dev \
             libpam0g-dev libpolkit-gobject-1-dev libcap-dev
           add-apt-repository -y ppa:ubuntu-toolchain-r/test
-          add-apt-repository -y ppa:deadsnakes/ppa
           apt-get update
-          # gcc-11 (upstream CI uses it) + python3.10 (meson 需要 >=3.10，focal 只有 3.8)
-          apt-get install -y gcc-11 g++-11 python3.10 python3.10-venv python3.10-dev
+          # gcc-11 (upstream CI uses it)
+          apt-get install -y gcc-11 g++-11
           update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-11 100
           update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-11 100
           update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-11 100
           update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-11 100
-          # 只把 python3 的查找路径改到 3.10，不动 /usr/bin/python3（apt 仍用 3.8）
-          mkdir -p /opt/py310/bin
-          ln -sf /usr/bin/python3.10 /opt/py310/bin/python3
+          # focal 的 python3 是 3.8，而 meson 1.12 要求 >=3.10；deadsnakes 在 focal 上没有 arm64 包，
+          # 所以用 conda-forge 的 python3.10（兼容 glibc 2.17+），只改查找路径，不动 /usr/bin/python3
+          curl -Ls https://micro.mamba.pm/api/micromamba/linux-aarch64/latest | tar -xj -C /opt bin/micromamba
+          /opt/bin/micromamba create -y -p /opt/py310 -c conda-forge python=3.10
           echo "/opt/py310/bin" >> "$GITHUB_PATH"
           # CMake 用官方 aarch64 二进制包（避免 pip 版 cmake 依赖 python3.8 的 shim）
           curl -sSL -o /tmp/cmake.tgz https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-aarch64.tar.gz
