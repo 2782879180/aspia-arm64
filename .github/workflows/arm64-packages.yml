@@ -122,7 +122,7 @@ jobs:
           VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/builds/vcpkg_bincache
         run: |
           set -e
-          mkdir -p "$VCPKG_DOWNLOADS"
+          mkdir -p "$VCPKG_DOWNLOADS" "$VCPKG_DEFAULT_BINARY_CACHE"
           cmake --preset ci
           cmake --build --preset ci-release
 
