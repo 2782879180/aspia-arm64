@@ -160,7 +160,14 @@ jobs:
           mkdir -p "$VCPKG_DOWNLOADS" "$VCPKG_DEFAULT_BINARY_CACHE"
           python3 --version
           cmake --version | head -1
-          cmake --preset ci
+          # 依赖的下载源（gitlab.freedesktop.org 等）偶发 503，失败重试会复用已装好的 package
+          configured=""
+          for i in 1 2 3 4 5; do
+            if cmake --preset ci; then configured=1; break; fi
+            echo "::warning::vcpkg configure 第 $i 次失败，30s 后重试"
+            sleep 30
+          done
+          test "$configured" = "1"
           cmake --build --preset ci-release
 
       - name: 打包 deb/rpm
