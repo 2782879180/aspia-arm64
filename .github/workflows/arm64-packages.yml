@@ -67,8 +67,8 @@ jobs:
       - name: 安装工具链与依赖
         run: |
           set -e
-          apt-get update
-          apt-get install -y --no-install-recommends \
+          apt-get update -o Acquire::Retries=5
+          apt-get install -y --no-install-recommends -o Acquire::Retries=5 \
             ca-certificates curl wget git unzip zip tar file \
             python3 python3-pip python3-setuptools make ninja-build linux-libc-dev \
             software-properties-common gnupg bzip2 \
@@ -83,8 +83,13 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev \
             libdbus-1-dev libgl1-mesa-dev libglu1-mesa-dev \
             libpam0g-dev libpolkit-gobject-1-dev libcap-dev
-          add-apt-repository -y ppa:ubuntu-toolchain-r/test
-          apt-get update
+          # PPA 的 gpg key 偶尔拉取超时，失败就手动加 key + 源
+          if ! add-apt-repository -y ppa:ubuntu-toolchain-r/test; then
+            echo "ppa add failed, falling back to manual key import"
+            apt-key adv --keyserver keyserver.ubuntu.com --recv-keys 1E9377A2BA9EF27F || true
+            echo "deb http://ppa.launchpad.net/ubuntu-toolchain-r/test/ubuntu focal main" > /etc/apt/sources.list.d/toolchain.list
+          fi
+          apt-get update -o Acquire::Retries=5
           # gcc-11 (upstream CI uses it)
           apt-get install -y gcc-11 g++-11
           update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-11 100
