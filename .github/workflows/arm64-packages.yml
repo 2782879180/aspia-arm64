@@ -109,6 +109,7 @@ jobs:
           path: |
             /vcpkg/downloads
             ${{ github.workspace }}/builds/vcpkg_installed
+            ${{ github.workspace }}/builds/vcpkg_bincache
           key: vcpkg-arm64-linux-${{ needs.sync.outputs.tag }}-${{ github.run_id }}
           restore-keys: |
             vcpkg-arm64-linux-${{ needs.sync.outputs.tag }}-
@@ -118,6 +119,7 @@ jobs:
         env:
           VCPKG_INSTALLED_DIR: ${{ github.workspace }}/builds/vcpkg_installed
           VCPKG_DOWNLOADS: /vcpkg/downloads
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/builds/vcpkg_bincache
         run: |
           set -e
           mkdir -p "$VCPKG_DOWNLOADS"
