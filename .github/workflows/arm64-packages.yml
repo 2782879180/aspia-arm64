@@ -80,7 +80,7 @@ jobs:
             libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-sync-dev \
             libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-xkb-dev \
             libxcb-util0-dev libxcb-cursor-dev libxcb-xinput-dev libxcb-composite0-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev \
+            libdrm-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev \
             libdbus-1-dev libgl1-mesa-dev libglu1-mesa-dev \
             libpam0g-dev libpolkit-gobject-1-dev libcap-dev
           # PPA 的 gpg key 偶尔拉取超时，失败就手动加 key + 源
@@ -120,6 +120,19 @@ jobs:
           ln -sf /opt/bison/bin/yacc /usr/bin/yacc
           ln -sf /opt/bison/bin/bison /usr/local/bin/bison
           bison --version | head -1
+          # focal 只有 pipewire 0.2，没有 libpipewire-0.3；aspia 只用到头文件（运行期 dlopen），
+          # 所以装一份 0.3.65 的头文件 + 手写 pc 文件即可
+          curl -sSL -o /tmp/pw.tgz https://githubproxy.cc/https://github.com/PipeWire/pipewire/archive/refs/tags/0.3.65.tar.gz
+          tar xzf /tmp/pw.tgz -C /opt
+          mkdir -p /usr/include/pipewire /usr/include/spa
+          cp -r /opt/pipewire-0.3.65/src/pipewire/. /usr/include/pipewire/
+          cp -r /opt/pipewire-0.3.65/spa/include/spa/. /usr/include/spa/
+          sed -e 's/@PIPEWIRE_VERSION_MAJOR@/0/; s/@PIPEWIRE_VERSION_MINOR@/3/; s/@PIPEWIRE_VERSION_MICRO@/65/; s/@PIPEWIRE_API_VERSION@/0.3/' \
+              /usr/include/pipewire/version.h.in > /usr/include/pipewire/version.h
+          rm -f /usr/include/pipewire/version.h.in
+          mkdir -p /usr/lib/pkgconfig
+          printf '%s\n' 'prefix=/usr' 'includedir=${prefix}/include' '' 'Name: libpipewire-0.3' 'Description: PipeWire headers (dynamic loading only)' 'Version: 0.3.65' 'Cflags: -I${includedir}' 'Libs:' > /usr/lib/pkgconfig/libpipewire-0.3.pc
+          pkg-config --modversion libpipewire-0.3
           # CMake 用官方 aarch64 二进制包（避免 pip 版 cmake 依赖 python3.8 的 shim）
           curl -sSL -o /tmp/cmake.tgz https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-aarch64.tar.gz
           tar xzf /tmp/cmake.tgz -C /opt
@@ -138,8 +151,9 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      - name: 缓存 vcpkg
-        uses: actions/cache@v4
+      - name: 缓存 vcpkg（恢复）
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             /vcpkg/downloads
@@ -195,6 +209,16 @@ jobs:
           done
           ls -l
           sha256sum * > SHA256SUMS.txt
+
+      - name: 保存 vcpkg 缓存
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /vcpkg/downloads
+            ${{ github.workspace }}/builds/vcpkg_installed
+            ${{ github.workspace }}/builds/vcpkg_bincache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
