@@ -1,8 +1,9 @@
 name: linux
 
-# 在本 fork 里沿用上游 .github/workflows/linux.yml 的结构，
-# 只把编译环境换成 ubuntu:20.04 + ARM64 runner，产出 arm64 的 deb/rpm 并发 Release。
-# ubuntu:20.04 的 glibc 是 2.31，与银河麒麟 V10 SP1 一致。
+# 沿用上游 .github/workflows/linux.yml 的结构（cmake --preset ci → build → ctest →
+# installer/linux/build_packages.sh → Upload Artifacts），只把编译环境换成
+# ubuntu:20.04 + ARM64 runner，产出 arm64 的 deb/rpm 并发 Release。
+# 工具链烤进镜像 ghcr.io/<owner>/aspia-arm64-build:2004v1，不再每次 run 重装。
 
 on:
   push:
@@ -21,10 +22,15 @@ on:
         description: '上游 tag（留空=自动取最新）'
         required: false
         default: ''
+      rebuild_image:
+        description: '强制重建编译镜像'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
-  actions: write
+  packages: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -62,13 +68,59 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
 
+  image:
+    name: 编译镜像 (ubuntu20.04 + 工具链)
+    runs-on: ubuntu-24.04-arm
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.vars.outputs.image }}
+    steps:
+      - id: vars
+        name: 镜像名
+        run: echo "image=ghcr.io/${{ github.repository_owner }}/aspia-arm64-build:2004v1" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: 登录 GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - id: exist
+        name: 镜像是否已存在
+        run: |
+          set -e
+          if [ "${{ inputs.rebuild_image }}" = "true" ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if docker manifest inspect "${{ steps.vars.outputs.image }}" >/dev/null 2>&1; then
+            echo "镜像已存在，跳过重建"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 构建并推送镜像
+        if: steps.exist.outputs.exists == 'false'
+        run: |
+          set -e
+          docker build -f docker/arm64-build/Dockerfile -t "${{ steps.vars.outputs.image }}" .
+          docker push "${{ steps.vars.outputs.image }}"
+          docker image ls | head -5
+
   build-all-matrix:
     name: ${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.build_type }}
-    needs: resolve
+    needs: [resolve, image]
     if: needs.resolve.outputs.build == 'true'
     runs-on: ubuntu-24.04-arm
     container:
-      image: ubuntu:20.04
+      image: ${{ needs.image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
       options: --user root
     strategy:
       fail-fast: true
@@ -99,15 +151,6 @@ jobs:
             vcpkg-${{ matrix.triplet }}-${{ needs.resolve.outputs.tag }}-
             vcpkg-${{ matrix.triplet }}-
 
-      # 容器 ubuntu:20.04 是空镜像：没有 git / node，checkout 之前必须先补 git，
-      # 否则 actions/checkout 会退化成 REST 下载并报 "Input 'submodules' not supported"
-      - name: 容器基础工具（git 等）
-        run: |
-          set -e
-          apt-get update -o Acquire::Retries=5
-          apt-get install -y --no-install-recommends -o Acquire::Retries=5             git ca-certificates curl unzip zip tar xz-utils bzip2
-          git --version
-
       - name: Checkout
         uses: actions/checkout@v6
         with:
@@ -119,119 +162,16 @@ jobs:
       - name: Dependencies, Build, Tests (Linux/Bash)
         run: |
           set -e
-
-          # -------------------------------------------------------------- 工具链
-          apt-get update -o Acquire::Retries=5
-          apt-get install -y --no-install-recommends -o Acquire::Retries=5 \
-            ca-certificates curl wget git unzip zip tar file bzip2 xz-utils \
-            python3 python3-pip python3-setuptools make ninja-build linux-libc-dev \
-            software-properties-common gnupg \
-            pkg-config autoconf autoconf-archive automake libtool libtool-bin m4 gettext \
-            bison flex gperf perl \
-            libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxi-dev libxtst-dev \
-            libxdamage-dev libxrender-dev libxrandr-dev \
-            libxcb1-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev \
-            libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-sync-dev \
-            libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-xkb-dev \
-            libxcb-util0-dev libxcb-cursor-dev libxcb-xinput-dev libxcb-composite0-dev \
-            libdrm-dev libxkbcommon-dev libsystemd-dev libxkbcommon-x11-dev libfontconfig1-dev \
-            libdbus-1-dev libgl1-mesa-dev libglu1-mesa-dev \
-            libpam0g-dev libpolkit-gobject-1-dev libcap-dev
-
-          # PPA 的 gpg key 偶发超时，失败就手动加 key + 写源
-          if ! add-apt-repository -y ppa:ubuntu-toolchain-r/test; then
-            echo "ppa add failed, falling back to manual key import"
-            apt-key adv --keyserver keyserver.ubuntu.com --recv-keys 1E9377A2BA9EF27F || true
-            echo "deb http://ppa.launchpad.net/ubuntu-toolchain-r/test/ubuntu focal main" > /etc/apt/sources.list.d/toolchain.list
-          fi
-          apt-get update -o Acquire::Retries=5
-          apt-get install -y gcc-11 g++-11
-          update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-11 100
-          update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-11 100
-          update-alternatives --install /usr/bin/cc cc /usr/bin/gcc-11 100
-          update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-11 100
-
-          # focal 的 python3 是 3.8，meson 1.12 要 >=3.10；deadsnakes 在 focal 无 arm64 包，
-          # 用 conda-forge 的 python3.10（兼容 glibc 2.17+），只改查找路径不动 /usr/bin/python3
-          mkdir -p /opt/bin
-          mm_ok=""
-          for url in \
-            https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-aarch64 \
-            https://micro.mamba.pm/api/micromamba/linux-aarch64/latest ; do
-            rm -f /tmp/mm /tmp/mm.pkg
-            case "$url" in
-              *micro.mamba.pm*)
-                if curl -sSL --retry 3 --retry-delay 5 -o /tmp/mm.pkg "$url" \
-                   && tar tjf /tmp/mm.pkg >/dev/null 2>&1; then
-                  tar xjf /tmp/mm.pkg -C /opt/bin --strip-components=1 bin/micromamba && mm_ok=1
-                fi ;;
-              *)
-                if curl -sSL --retry 3 --retry-delay 5 -o /tmp/mm "$url" \
-                   && [ "$(head -c4 /tmp/mm | od -An -tx1 | tr -d ' \n')" = "7f454c46" ]; then
-                  cp /tmp/mm /opt/bin/micromamba && mm_ok=1
-                fi ;;
-            esac
-            if [ -n "$mm_ok" ]; then echo "micromamba from $url"; break; fi
-            echo "::warning::micromamba download failed: $url"
-          done
-          test -n "$mm_ok"
-          chmod +x /opt/bin/micromamba
-          /opt/bin/micromamba --version
-          /opt/bin/micromamba create -y -p /opt/py310 -c conda-forge python=3.10
-          ln -sf /opt/py310/bin/python3 /usr/local/bin/python3
-          ln -sf /opt/py310/bin/python3 /usr/local/bin/python3.10
-          /usr/local/bin/python3 --version
-
-          # focal 的 autoconf 是 2.69，libxext 等 port 要 >=2.70
-          curl -sSL --retry 3 -o /tmp/autoconf.tgz https://ftp.gnu.org/gnu/autoconf/autoconf-2.72.tar.gz
-          tar xzf /tmp/autoconf.tgz -C /opt
-          ( cd /opt/autoconf-2.72 && ./configure --prefix=/opt/autoconf >/dev/null && make -j4 >/dev/null && make install >/dev/null )
-          for t in autoconf autoreconf autoheader autom4te ifnames autoscan; do ln -sf /opt/autoconf/bin/$t /usr/local/bin/$t; done
-          echo "/opt/autoconf/bin" >> "$GITHUB_PATH"
-
-          # focal 的 bison 是 3.5.1，libxkbcommon 1.13 要 >=3.6。
-          # 注意：vcpkg 的 port 环境里 /usr/local/bin 不生效、$GITHUB_PATH 是前插，
-          # 所以直接覆盖系统 /usr/bin/bison
-          curl -sSL --retry 3 -o /tmp/bison.tgz https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.gz
-          tar xzf /tmp/bison.tgz -C /opt
-          ( cd /opt/bison-3.8.2 && ./configure --prefix=/opt/bison >/dev/null && make -j4 >/dev/null && make install >/dev/null )
-          ln -sf /opt/bison/bin/bison /usr/bin/bison
-          ln -sf /opt/bison/bin/yacc /usr/bin/yacc
-          ln -sf /opt/bison/bin/bison /usr/local/bin/bison
-
-          # focal 只有 pipewire 0.2；aspia 编译期只需要头文件（运行期 dlopen），
-          # 装 0.3.65 头文件 + 手写 .pc 即可，产物不依赖目标机的 pipewire
-          curl -sSL --retry 3 -o /tmp/pw.tgz https://github.com/PipeWire/pipewire/archive/refs/tags/0.3.65.tar.gz
-          tar xzf /tmp/pw.tgz -C /opt
-          mkdir -p /usr/include/pipewire /usr/include/spa /usr/lib/pkgconfig
-          cp -r /opt/pipewire-0.3.65/src/pipewire/. /usr/include/pipewire/
-          cp -r /opt/pipewire-0.3.65/spa/include/spa/. /usr/include/spa/
-          sed -e 's/@PIPEWIRE_VERSION_MAJOR@/0/; s/@PIPEWIRE_VERSION_MINOR@/3/; s/@PIPEWIRE_VERSION_MICRO@/65/; s/@PIPEWIRE_API_VERSION@/0.3/' \
-              /usr/include/pipewire/version.h.in > /usr/include/pipewire/version.h
-          rm -f /usr/include/pipewire/version.h.in
-          printf '%s\n' 'prefix=/usr' 'includedir=${prefix}/include' '' \
-            'Name: libpipewire-0.3' 'Description: PipeWire headers (dynamic loading only)' \
-            'Version: 0.3.65' 'Cflags: -I${includedir}' 'Libs:' > /usr/lib/pkgconfig/libpipewire-0.3.pc
-
-          # CMake 用官方 aarch64 二进制包
-          curl -sSL --retry 3 -o /tmp/cmake.tgz https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-aarch64.tar.gz
-          tar xzf /tmp/cmake.tgz -C /opt
-          ln -sf /opt/cmake-3.31.6-linux-aarch64/bin/cmake /usr/local/bin/cmake
-
           gcc --version | head -1
           cmake --version | head -1
-          ninja --version
-          autoconf --version | head -1
+          python3 --version
           bison --version | head -1
-          pkg-config --modversion libpipewire-0.3
 
-          # ------------------------------------------------------ 编译/测试/打包
           # vcpkg 可执行文件备份，避免每次重下
           rm -f vcpkg4aspia/vcpkg
           VCPKG_TOOL_TAG=$(sed -n 's/^VCPKG_TOOL_RELEASE_TAG=//p' vcpkg4aspia/scripts/vcpkg-tool-metadata.txt | tr -d '\r')
           VCPKG_BACKUP=$VCPKG_DEFAULT_BINARY_CACHE/vcpkg-$VCPKG_TOOL_TAG.bak
-          mkdir -p $VCPKG_DEFAULT_BINARY_CACHE
-          mkdir -p $VCPKG_DOWNLOADS
+          mkdir -p $VCPKG_DEFAULT_BINARY_CACHE $VCPKG_DOWNLOADS
           if [ -f $VCPKG_BACKUP ]; then
             echo "Restore vcpkg executable"
             cp $VCPKG_BACKUP vcpkg4aspia/vcpkg
