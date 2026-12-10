@@ -3,7 +3,7 @@ name: linux
 # 沿用上游 .github/workflows/linux.yml 的结构（cmake --preset ci → build → ctest →
 # installer/linux/build_packages.sh → Upload Artifacts），只把编译环境换成
 # ubuntu:20.04 + ARM64 runner，产出 arm64 的 deb/rpm 并发 Release。
-# 工具链烤进镜像 ghcr.io/<owner>/aspia-arm64-build:2004v2，不再每次 run 重装。
+# 工具链烤进镜像 ghcr.io/<owner>/aspia-arm64-build:2004v3，不再每次 run 重装。
 
 on:
   push:
@@ -81,7 +81,7 @@ jobs:
     steps:
       - id: vars
         name: 镜像名
-        run: echo "image=ghcr.io/${{ github.repository_owner }}/aspia-arm64-build:2004v2" >> "$GITHUB_OUTPUT"
+        run: echo "image=ghcr.io/${{ github.repository_owner }}/aspia-arm64-build:2004v3" >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@v6

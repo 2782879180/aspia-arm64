@@ -96,6 +96,26 @@ RUN curl -sSL --retry 5 -o /tmp/pw.tgz \
       > /usr/lib/pkgconfig/libpipewire-0.3.pc \
  && rm -rf /opt/pipewire-0.3.65 /tmp/pw.tgz
 
+# ------------------------------------------- 6b) libdrm 2.4.121 (focal 的 2.4.100 太老)
+# source/host/screen_capturer_kms.cc 用到 DRM_MODE_CONNECTOR_USB，focal 的 libdrm 2.4.100
+# 头文件里没有这个枚举 → 编译报 'DRM_MODE_CONNECTOR_USB was not declared'。装新版到 /usr/local。
+RUN set -e; \
+    /opt/py310/bin/python3 -m pip install --no-cache-dir --upgrade meson ninja; \
+    cd /tmp; \
+    (curl -fsSL --retry 5 -o libdrm.tar.xz https://dri.freedesktop.org/libdrm/libdrm-2.4.121.tar.xz \
+      || curl -fsSL --retry 5 -L -o libdrm.tar.xz https://gitlab.freedesktop.org/mesa/drm/-/archive/libdrm-2.4.121/drm-libdrm-2.4.121.tar.gz); \
+    mkdir -p src; \
+    case "$(file -b libdrm.tar.xz)" in \
+      *XZ*) tar -xJf libdrm.tar.xz -C src --strip-components=1 ;; \
+      *)    tar -xzf libdrm.tar.xz -C src --strip-components=1 ;; \
+    esac; \
+    cd src; \
+    /opt/py310/bin/meson setup build --prefix=/usr/local -Dtests=false -Dman-pages=disabled -Dvalgrind=disabled -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled -Dvmwgfx=disabled; \
+    ninja -C build; \
+    ninja -C build install; \
+    cd /; rm -rf /tmp/src /tmp/libdrm.tar.xz; \
+    pkg-config --modversion libdrm
+
 # -------------------------------------------------------------------- 7) cmake 3.31.6
 # aspia 的 CMakePresets 要求 cmake >= 3.30，focal 自带 3.16
 RUN curl -sSL --retry 5 -o /tmp/cmake.tgz \
@@ -107,6 +127,7 @@ RUN curl -sSL --retry 5 -o /tmp/cmake.tgz \
  && rm -f /tmp/cmake.tgz
 
 ENV PATH="/opt/py310/bin:/opt/autoconf/bin:/usr/local/bin:$PATH"
+ENV PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:/usr/local/lib/aarch64-linux-gnu/pkgconfig"
 
 # ------------------------------------------------------------------- 8) 自检
 RUN set -e; \
