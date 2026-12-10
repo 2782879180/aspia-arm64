@@ -99,6 +99,15 @@ jobs:
             vcpkg-${{ matrix.triplet }}-${{ needs.resolve.outputs.tag }}-
             vcpkg-${{ matrix.triplet }}-
 
+      # 容器 ubuntu:20.04 是空镜像：没有 git / node，checkout 之前必须先补 git，
+      # 否则 actions/checkout 会退化成 REST 下载并报 "Input 'submodules' not supported"
+      - name: 容器基础工具（git 等）
+        run: |
+          set -e
+          apt-get update -o Acquire::Retries=5
+          apt-get install -y --no-install-recommends -o Acquire::Retries=5             git ca-certificates curl unzip zip tar xz-utils bzip2
+          git --version
+
       - name: Checkout
         uses: actions/checkout@v6
         with:
