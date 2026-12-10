@@ -22,6 +22,7 @@ RUN apt-get update -o Acquire::Retries=5 \
       libxcb-util0-dev libxcb-cursor-dev libxcb-xinput-dev libxcb-composite0-dev \
       libdrm-dev libxkbcommon-dev libsystemd-dev libxkbcommon-x11-dev libfontconfig1-dev \
       libdbus-1-dev libgl1-mesa-dev libglu1-mesa-dev \
+      libgbm-dev libegl1-mesa-dev \
       libpam0g-dev libpolkit-gobject-1-dev libcap-dev \
       libpulse-dev libasound2-dev libssl-dev zlib1g-dev libxkbfile-dev \
       libwayland-dev libffi-dev \
