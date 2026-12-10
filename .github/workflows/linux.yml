@@ -37,7 +37,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VCPKG_INSTALLED_DIR: ${{ github.workspace }}/builds/ci/vcpkg_installed
   VCPKG_BINARY_SOURCES: 'default,readwrite'
 
 jobs:
@@ -145,7 +144,7 @@ jobs:
           path: |
             /vcpkg/downloads
             /vcpkg/bincache
-            ${{ env.VCPKG_INSTALLED_DIR }}
+            ${{ github.workspace }}/builds/ci/vcpkg_installed
           key: vcpkg-${{ matrix.triplet }}-${{ needs.resolve.outputs.tag }}-${{ github.run_id }}
           restore-keys: |
             vcpkg-${{ matrix.triplet }}-${{ needs.resolve.outputs.tag }}-
@@ -199,8 +198,8 @@ jobs:
           esac
 
           installer/linux/build_packages.sh \
-              --build-dir ${{ github.workspace }}/builds/ci/$config \
-              --output-dir ${{ github.workspace }}/out \
+              --build-dir builds/ci/$config \
+              --output-dir out \
               --component host --format deb
 
           if [ -f vcpkg4aspia/vcpkg ]; then
@@ -233,7 +232,7 @@ jobs:
           path: |
             /vcpkg/downloads
             /vcpkg/bincache
-            ${{ env.VCPKG_INSTALLED_DIR }}
+            ${{ github.workspace }}/builds/ci/vcpkg_installed
           key: ${{ steps.vcpkg-cache.outputs.cache-primary-key || format('vcpkg-{0}-{1}-{2}', matrix.triplet, needs.resolve.outputs.tag, github.run_id) }}
 
       - name: Upload Artifacts
