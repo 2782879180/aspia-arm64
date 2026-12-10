@@ -159,6 +159,21 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
+      - name: 诊断 drm 头文件
+        run: |
+          set -x
+          ls /usr/local/include | head -40
+          ls /usr/local/include/libdrm | head -40
+          echo "== LOCAL"; grep -n "CONNECTOR_SPI\|CONNECTOR_USB" /usr/local/include/libdrm/drm_mode.h || echo "MISS_LOCAL"
+          echo "== SYSTEM"; grep -n "CONNECTOR_SPI\|CONNECTOR_USB" /usr/include/libdrm/drm_mode.h 2>/dev/null || echo "MISS_SYSTEM"
+          echo "== PC"; cat /usr/local/lib/pkgconfig/libdrm.pc
+          echo "== PCFLAGS"; pkg-config --modversion libdrm; pkg-config --cflags libdrm
+          printf '#include <xf86drmMode.h>\nint main(){return DRM_MODE_CONNECTOR_USB;}\n' > /tmp/t.cc
+          echo "== HEADERS"; c++ -I/usr/local/include/libdrm -H -fsyntax-only /tmp/t.cc 2>&1 | grep -i drm | head -20
+          echo "== TEST_LOCAL"; c++ -I/usr/local/include/libdrm -fsyntax-only /tmp/t.cc && echo OK_NEW || echo FAIL_NEW
+          echo "== TEST_DEFAULT"; c++ -fsyntax-only /tmp/t.cc && echo OK_DEFAULT || echo FAIL_DEFAULT
+          exit 1
+
       - name: Dependencies, Build, Tests (Linux/Bash)
         run: |
           set -e
