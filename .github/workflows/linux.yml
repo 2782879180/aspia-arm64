@@ -81,7 +81,7 @@ jobs:
     steps:
       - id: vars
         name: 镜像名
-        run: echo "image=ghcr.io/${{ github.repository_owner }}/aspia-arm64-build:2004v3" >> "$GITHUB_OUTPUT"
+        run: echo "image=ghcr.io/${{ github.repository_owner }}/aspia-arm64-build:2004v5" >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@v6
