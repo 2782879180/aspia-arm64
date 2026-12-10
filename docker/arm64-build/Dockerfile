@@ -23,6 +23,8 @@ RUN apt-get update -o Acquire::Retries=5 \
       libdrm-dev libxkbcommon-dev libsystemd-dev libxkbcommon-x11-dev libfontconfig1-dev \
       libdbus-1-dev libgl1-mesa-dev libglu1-mesa-dev \
       libpam0g-dev libpolkit-gobject-1-dev libcap-dev \
+      libpulse-dev libasound2-dev libssl-dev zlib1g-dev libxkbfile-dev \
+      libwayland-dev libffi-dev \
  && rm -rf /var/lib/apt/lists/*
 
 # ------------------------------------------------------------------- 2) gcc-11
