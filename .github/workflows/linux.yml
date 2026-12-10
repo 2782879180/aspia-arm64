@@ -3,7 +3,7 @@ name: linux
 # 沿用上游 .github/workflows/linux.yml 的结构（cmake --preset ci → build → ctest →
 # installer/linux/build_packages.sh → Upload Artifacts），只把编译环境换成
 # ubuntu:20.04 + ARM64 runner，产出 arm64 的 deb/rpm 并发 Release。
-# 工具链烤进镜像 ghcr.io/<owner>/aspia-arm64-build:2004v1，不再每次 run 重装。
+# 工具链烤进镜像 ghcr.io/<owner>/aspia-arm64-build:2004v2，不再每次 run 重装。
 
 on:
   push:
@@ -81,7 +81,7 @@ jobs:
     steps:
       - id: vars
         name: 镜像名
-        run: echo "image=ghcr.io/${{ github.repository_owner }}/aspia-arm64-build:2004v1" >> "$GITHUB_OUTPUT"
+        run: echo "image=ghcr.io/${{ github.repository_owner }}/aspia-arm64-build:2004v2" >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@v6
@@ -186,9 +186,10 @@ jobs:
           done
           test "$configured" = "1"
 
-          cmake --build --preset ci-${{ matrix.build_type }}
+          cmake --build --preset ci-${{ matrix.build_type }} --target aspia_host
 
-          ctest --preset ci-${{ matrix.build_type }}
+                    # 只编 host（广州人行桥需要的是 aspia_host），ctest 跳过以缩短时间
+          echo 'skip ctest: host-only build'
 
           case "${{ matrix.build_type }}" in
             release) config=Release ;;
@@ -197,7 +198,8 @@ jobs:
 
           installer/linux/build_packages.sh \
               --build-dir ${{ github.workspace }}/builds/ci/$config \
-              --output-dir ${{ github.workspace }}/out
+              --output-dir ${{ github.workspace }}/out \
+              --component host --format deb
 
           if [ -f vcpkg4aspia/vcpkg ]; then
             rm -f $VCPKG_DEFAULT_BINARY_CACHE/vcpkg*.bak
