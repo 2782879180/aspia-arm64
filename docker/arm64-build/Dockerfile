@@ -113,6 +113,9 @@ RUN set -e; \
     /opt/py310/bin/meson setup build --prefix=/usr/local -Dtests=false -Dman-pages=disabled -Dvalgrind=disabled -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled -Dvmwgfx=disabled; \
     ninja -C build; \
     ninja -C build install; \
+    cp -f /usr/local/include/libdrm/*.h /usr/include/libdrm/; \
+    cp -f /usr/local/include/xf86drm.h /usr/local/include/xf86drmMode.h /usr/local/include/libsync.h /usr/include/; \
+    cp -f /usr/local/lib/pkgconfig/libdrm.pc /usr/lib/aarch64-linux-gnu/pkgconfig/libdrm.pc; \
     cd /; rm -rf /tmp/src /tmp/libdrm.tar.xz; \
     pkg-config --modversion libdrm
 

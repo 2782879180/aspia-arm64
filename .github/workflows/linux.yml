@@ -3,7 +3,7 @@ name: linux
 # 沿用上游 .github/workflows/linux.yml 的结构（cmake --preset ci → build → ctest →
 # installer/linux/build_packages.sh → Upload Artifacts），只把编译环境换成
 # ubuntu:20.04 + ARM64 runner，产出 arm64 的 deb/rpm 并发 Release。
-# 工具链烤进镜像 ghcr.io/<owner>/aspia-arm64-build:2004v3，不再每次 run 重装。
+# 工具链烤进镜像 ghcr.io/<owner>/aspia-arm64-build:2004v4，不再每次 run 重装。
 
 on:
   push:
@@ -159,24 +159,11 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
-      - name: 诊断 drm 头文件
-        run: |
-          set -x
-          ls /usr/local/include | head -40
-          ls /usr/local/include/libdrm | head -40
-          echo "== LOCAL"; grep -n "CONNECTOR_SPI\|CONNECTOR_USB" /usr/local/include/libdrm/drm_mode.h || echo "MISS_LOCAL"
-          echo "== SYSTEM"; grep -n "CONNECTOR_SPI\|CONNECTOR_USB" /usr/include/libdrm/drm_mode.h 2>/dev/null || echo "MISS_SYSTEM"
-          echo "== PC"; cat /usr/local/lib/pkgconfig/libdrm.pc
-          echo "== PCFLAGS"; pkg-config --modversion libdrm; pkg-config --cflags libdrm
-          printf '#include <xf86drmMode.h>\nint main(){return DRM_MODE_CONNECTOR_USB;}\n' > /tmp/t.cc
-          echo "== HEADERS"; c++ -I/usr/local/include/libdrm -H -fsyntax-only /tmp/t.cc 2>&1 | grep -i drm | head -20
-          echo "== TEST_LOCAL"; c++ -I/usr/local/include/libdrm -fsyntax-only /tmp/t.cc && echo OK_NEW || echo FAIL_NEW
-          echo "== TEST_DEFAULT"; c++ -fsyntax-only /tmp/t.cc && echo OK_DEFAULT || echo FAIL_DEFAULT
-          exit 1
-
       - name: Dependencies, Build, Tests (Linux/Bash)
         run: |
           set -e
+          # 兜底：若 aw 头里没有 USB 连接器常量（旧 libdrm），显式补一个（值 20；已定义时与库中定义完全一致，重复定义合法）
+          export CXXFLAGS="${CXXFLAGS:-} -DDRM_MODE_CONNECTOR_USB=20"
           gcc --version | head -1
           cmake --version | head -1
           python3 --version
