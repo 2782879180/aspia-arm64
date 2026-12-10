@@ -181,7 +181,7 @@ jobs:
           # 依赖的下载源（gitlab.freedesktop.org 等）偶发 503，失败重试会复用已装好的 package
           configured=""
           for i in 1 2 3 4 5; do
-            if cmake --preset ci; then configured=1; break; fi
+            if cmake --preset ci -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"; then configured=1; break; fi
             echo "::warning::vcpkg configure 第 $i 次失败，30s 后重试"
             sleep 30
           done
@@ -212,16 +212,12 @@ jobs:
         run: |
           set -e
           cd out
+          shopt -s nullglob
           for f in *.deb *.rpm; do
-            [ -e "$f" ] || continue
-            case "$f" in
-              *-arm64.deb|*-arm64.rpm) continue ;;
-            esac
+            base="${f%.*}"
             ext="${f##*.}"
-            stem="${f%.*}"
-            stem="${stem%_arm64}"
-            stem="${stem//_/-}"
-            mv "$f" "${stem}-arm64.${ext}"
+            base="${base%-aarch64}"; base="${base%-arm64}"; base="${base%-x86_64}"
+            mv -f "$f" "${base}-arm64.${ext}"
           done
           ls -l
           sha256sum * > SHA256SUMS.txt
