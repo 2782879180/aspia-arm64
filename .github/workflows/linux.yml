@@ -208,6 +208,7 @@ jobs:
           fi
 
       - name: 重命名并生成校验和
+        shell: bash
         run: |
           set -e
           cd out
