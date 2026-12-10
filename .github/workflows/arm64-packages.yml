@@ -64,6 +64,19 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       TZ: Asia/Shanghai
     steps:
+      - name: 缓存 vcpkg（恢复）
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /vcpkg/downloads
+            ${{ github.workspace }}/builds/vcpkg_installed
+            ${{ github.workspace }}/builds/vcpkg_bincache
+          key: vcpkg-arm64-linux-${{ needs.sync.outputs.tag }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-arm64-linux-${{ needs.sync.outputs.tag }}-
+            vcpkg-arm64-linux-
+
       - name: 安装工具链与依赖
         run: |
           set -e
@@ -98,7 +111,10 @@ jobs:
           update-alternatives --install /usr/bin/c++ c++ /usr/bin/g++-11 100
           # focal 的 python3 是 3.8，而 meson 1.12 要求 >=3.10；deadsnakes 在 focal 上没有 arm64 包，
           # 所以用 conda-forge 的 python3.10（兼容 glibc 2.17+），只改查找路径，不动 /usr/bin/python3
-          curl -Ls https://micro.mamba.pm/api/micromamba/linux-aarch64/latest | tar -xj -C /opt bin/micromamba
+          mkdir -p /opt/bin
+          curl -sSL -o /opt/bin/micromamba https://githubproxy.cc/https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-aarch64
+          chmod +x /opt/bin/micromamba
+          /opt/bin/micromamba --version
           /opt/bin/micromamba create -y -p /opt/py310 -c conda-forge python=3.10
           echo "/opt/py310/bin" >> "$GITHUB_PATH"
           ln -sf /opt/py310/bin/python3 /usr/local/bin/python3
@@ -150,19 +166,6 @@ jobs:
           ref: ${{ needs.sync.outputs.tag }}
           submodules: recursive
           fetch-depth: 1
-
-      - name: 缓存 vcpkg（恢复）
-        id: vcpkg-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            /vcpkg/downloads
-            ${{ github.workspace }}/builds/vcpkg_installed
-            ${{ github.workspace }}/builds/vcpkg_bincache
-          key: vcpkg-arm64-linux-${{ needs.sync.outputs.tag }}-${{ github.run_id }}
-          restore-keys: |
-            vcpkg-arm64-linux-${{ needs.sync.outputs.tag }}-
-            vcpkg-arm64-linux-
 
       - name: 编译（含 Qt6 等依赖）
         env:
@@ -218,7 +221,7 @@ jobs:
             /vcpkg/downloads
             ${{ github.workspace }}/builds/vcpkg_installed
             ${{ github.workspace }}/builds/vcpkg_bincache
-          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key || format('vcpkg-arm64-linux-{0}-{1}', needs.sync.outputs.tag, github.run_id) }}
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
