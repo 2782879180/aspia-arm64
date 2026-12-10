@@ -80,7 +80,7 @@ jobs:
             libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-sync-dev \
             libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-xkb-dev \
             libxcb-util0-dev libxcb-cursor-dev libxcb-xinput-dev libxcb-composite0-dev \
-            libdrm-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev \
+            libdrm-dev libxkbcommon-dev libsystemd-dev libxkbcommon-x11-dev libfontconfig1-dev \
             libdbus-1-dev libgl1-mesa-dev libglu1-mesa-dev \
             libpam0g-dev libpolkit-gobject-1-dev libcap-dev
           # PPA 的 gpg key 偶尔拉取超时，失败就手动加 key + 源
